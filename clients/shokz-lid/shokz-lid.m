@@ -1,15 +1,34 @@
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <IOBluetooth/IOBluetooth.h>
 #import <IOKit/IOKitLib.h>
 #import <IOKit/IOMessage.h>
 #import <IOKit/pwr_mgt/IOPM.h>
+#import "lid-policy.h"
 
 static NSString *const HeadsetName = @"OpenComm2 by Shokz_II";
 
-static NSNumber *lidClosed(io_service_t root) {
+static LidState lidState(io_service_t root) {
     id value = CFBridgingRelease(IORegistryEntryCreateCFProperty(
         root, CFSTR("AppleClamshellState"), kCFAllocatorDefault, 0));
-    return [value isKindOfClass:NSNumber.class] ? value : nil;
+    if (![value isKindOfClass:NSNumber.class]) {
+        return LidUnknown;
+    }
+    return [value boolValue] ? LidClosed : LidOpen;
+}
+
+static BOOL noExternalDisplay(void) {
+    CGDirectDisplayID displays[32];
+    uint32_t count = 0;
+    if (CGGetOnlineDisplayList(32, displays, &count) != kCGErrorSuccess || count >= 32) {
+        return NO;
+    }
+    for (uint32_t index = 0; index < count; index++) {
+        if (!CGDisplayIsBuiltin(displays[index])) {
+            return NO;
+        }
+    }
+    return YES;
 }
 
 static void report(const char *message) {
@@ -50,18 +69,39 @@ static IOBluetoothDevice *pairedHeadset(void) {
 @interface LidMonitor : NSObject
 @property (nonatomic) io_service_t root;
 @property (nonatomic, strong) IOBluetoothDevice *headset;
-@property (nonatomic, strong) NSNumber *lastLid;
+@property (nonatomic) LidState lastLid;
+@property (nonatomic) LidPolicy policy;
+@property (nonatomic, strong) NSTimer *watch;
 - (void)check;
 @end
 
 @implementation LidMonitor
 - (void)check {
-    NSNumber *closed = lidClosed(self.root);
-    if (![closed isEqual:self.lastLid] && (closed || self.lastLid)) {
-        report(!closed ? "lid unknown" : closed.boolValue ? "lid closed" : "lid open");
+    LidState lid = lidState(self.root);
+    BOOL undocked = noExternalDisplay();
+    BOOL lidChanged = lid != self.lastLid;
+    if (lidChanged) {
+        report(lid == LidUnknown ? "lid unknown" : lid == LidClosed ? "lid closed" : "lid open");
     }
-    self.lastLid = closed;
-    if (!closed.boolValue || !self.headset.isConnected) {
+    self.lastLid = lid;
+    LidPolicy previous = self.policy;
+    self.policy = nextPolicy(previous, lid, undocked);
+    if (self.policy != DisconnectWhileClosed) {
+        [self.watch invalidate];
+        self.watch = nil;
+        if (lid == LidClosed && (lidChanged || previous != self.policy)) {
+            report(undocked ? "waiting for lid to open" : "paused for external display");
+        }
+        return;
+    }
+    if (!self.watch) {
+        __weak LidMonitor *monitor = self;
+        // A reconnect can happen without a new lid event while the Mac is awake.
+        self.watch = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
+            [monitor check];
+        }];
+    }
+    if (!self.headset.isConnected) {
         return;
     }
     IOReturn result = [self.headset closeConnection];
@@ -76,6 +116,15 @@ static IOBluetoothDevice *pairedHeadset(void) {
 static void lidEvent(void *context, io_service_t service, natural_t type, void *argument) {
     if (type == kIOPMMessageClamshellStateChange) {
         [(__bridge LidMonitor *)context check];
+    }
+}
+
+static void displayEvent(CGDirectDisplayID display, CGDisplayChangeSummaryFlags flags, void *context) {
+    if ((flags & kCGDisplayBeginConfigurationFlag) == 0) {
+        LidMonitor *monitor = (__bridge LidMonitor *)context;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [monitor check];
+        });
     }
 }
 
@@ -97,11 +146,12 @@ int main(int argc, const char *argv[]) {
             return 2;
         }
         if (status) {
-            NSNumber *closed = lidClosed(root);
-            report(!closed ? "lid unknown" : closed.boolValue ? "lid closed" : "lid open");
+            LidState lid = lidState(root);
+            report(lid == LidUnknown ? "lid unknown" : lid == LidClosed ? "lid closed" : "lid open");
+            report(noExternalDisplay() ? "no external display" : "external display or unknown");
             report(headset.isConnected ? "Shokz connected" : "Shokz disconnected");
             IOObjectRelease(root);
-            return closed ? 0 : 2;
+            return lid != LidUnknown ? 0 : 2;
         }
 
         LidMonitor *monitor = [LidMonitor new];
@@ -117,10 +167,13 @@ int main(int argc, const char *argv[]) {
         }
         CFRunLoopAddSource(CFRunLoopGetCurrent(), IONotificationPortGetRunLoopSource(notifications),
                            kCFRunLoopDefaultMode);
-        // While awake, remove a later reconnection even without a new lid event.
-        NSTimer *watch = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
-            [monitor check];
-        }];
+        if (CGDisplayRegisterReconfigurationCallback(displayEvent, (__bridge void *)monitor) != kCGErrorSuccess) {
+            fprintf(stderr, "cannot subscribe to display changes\n");
+            IOObjectRelease(subscription);
+            IONotificationPortDestroy(notifications);
+            IOObjectRelease(root);
+            return 2;
+        }
         NSTimer *stop = nil;
         if (seconds > 0) {
             stop = [NSTimer scheduledTimerWithTimeInterval:seconds repeats:NO block:^(NSTimer *timer) {
@@ -131,7 +184,8 @@ int main(int argc, const char *argv[]) {
         report("monitor ready");
         CFRunLoopRun();
         [stop invalidate];
-        [watch invalidate];
+        [monitor.watch invalidate];
+        CGDisplayRemoveReconfigurationCallback(displayEvent, (__bridge void *)monitor);
         IOObjectRelease(subscription);
         IONotificationPortDestroy(notifications);
         IOObjectRelease(root);

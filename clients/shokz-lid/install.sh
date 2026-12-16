@@ -14,7 +14,7 @@ build="$(mktemp -d "$destination/build.XXXXXX")"
 trap 'rm -f "$build/shokz-lid" "$build/agent.plist"; rmdir "$build"' EXIT
 
 /usr/bin/xcrun clang -O2 -Wall -Wextra -Wno-unused-parameter -fobjc-arc \
-    -framework Foundation -framework IOKit -framework IOBluetooth \
+    -framework Foundation -framework CoreGraphics -framework IOKit -framework IOBluetooth \
     -o "$build/shokz-lid" "$source_dir/shokz-lid.m"
 
 /usr/bin/python3 - "$build/agent.plist" "$destination" "$label" <<'PY'
