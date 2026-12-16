@@ -7,6 +7,7 @@
 #import "lid-policy.h"
 
 static NSString *const HeadsetName = @"OpenComm2 by Shokz_II";
+static const char Version[] = "1.0.0";
 
 static LidState lidState(io_service_t root) {
     id value = CFBridgingRelease(IORegistryEntryCreateCFProperty(
@@ -130,11 +131,15 @@ static void displayEvent(CGDirectDisplayID display, CGDisplayChangeSummaryFlags 
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
+        if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+            report(Version);
+            return 0;
+        }
         BOOL status = argc == 2 && strcmp(argv[1], "--status") == 0;
         NSInteger seconds = argc == 3 && strcmp(argv[1], "--trial") == 0
             ? [@(argv[2]) integerValue] : 0;
         if (!status && argc != 1 && (seconds < 1 || seconds > 28800)) {
-            fprintf(stderr, "usage: shokz-lid [--status | --trial SECONDS]\n");
+            fprintf(stderr, "usage: shokz-lid [--version | --status | --trial SECONDS]\n");
             return 2;
         }
 

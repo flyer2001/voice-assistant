@@ -2,6 +2,10 @@
 
 [Проект Voice](../../README.md) · [Приватный голосовой тракт](../../specs/private-voice-channel.md)
 
+Версия 1.0.0 от 16 декабря 2026 года. Бинарник выводит её по команде
+`shokz-lid --version` без доступа к Bluetooth. Для обновления меняйте
+версию в исходнике вместе с описанием поведения и проверок.
+
 Помощник подписывается на события физической крышки MacBook через
 IOPMrootDomain. Когда крышку закрывают без внешнего дисплея, он разрывает
 прямое Bluetooth-соединение с единственной парой `OpenComm2 by Shokz_II`.
@@ -31,6 +35,17 @@ AgentOps запускает `bash install.sh` на mac-work под владел�
 `local.voice.shokz-lid`. Источник событий и зависимости Apple описаны в
 [IOPM.h](https://github.com/apple/darwin-xnu/blob/main/iokit/IOKit/pwr_mgt/IOPM.h)
 и [IOBluetoothDevice](https://developer.apple.com/documentation/iobluetooth/iobluetoothdevice).
+
+Постоянный пользовательский LaunchAgent с `RunAtLoad` стартует при входе
+Сергея в графическую сессию macOS, в том числе после перезагрузки.
+Временный запуск с меткой `local.voice.shokz-lid-trial` действует до восьми
+часов в текущей сессии. [Порядок запуска launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
+
+AgentOps ведёт карту обвязки, реестр, размещение, маршрутизацию и
+сопровождение установленной копии. Voice формулирует требования к поведению
+и проверяет сценарий с гарнитурой. После установки AgentOps возвращает
+в inbox Voice ссылку на запись в реестре, версию, фактические пути,
+результат проверки запуска и порядок отключения.
 
 Проверить состояние с помощью `launchctl print gui/$(id -u)/local.voice.shokz-lid`
 и журнал `~/Library/Voice/ShokzLid/service.log`. Для приёмки подключить
