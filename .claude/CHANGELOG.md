@@ -1,3 +1,10 @@
+## [2026-12-18] Быстрая проверка состояния OBS версии 1.0.0
+
+- `obs_ctl.py --version` выводит проверяемую версию. Команда
+  `record-state` сообщает о закрытом OBS, открытом OBS вне записи,
+  записи или недоступном статусе. Наблюдатель плеера читает тот же
+  ответ OBS. [Команды и проверка](../backend/voice-service/deploy/live-transcribe/OPERATIONS.md#управление-obs-с-vds-obs_ctlpy).
+
 ## [2026-12-16] Сохранён checkpoint записей встреч
 
 - В [handoff](handoff/2026-12-16-meetings-checkpoint-01a21baf.md) сведены

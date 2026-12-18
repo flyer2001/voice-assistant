@@ -189,12 +189,19 @@ scp $D/shots/processed.md mac-work:'~/Movies/processed.md'   # вернуть ж
 ```bash
 OBS=backend/voice-service/deploy/live-transcribe/obs_ctl.py
 ssh mac-work "python3 - status" < $OBS   # идёт ли запись, сколько, сколько ГБ
+ssh mac-work "/usr/bin/python3 - record-state" < "$OBS"
 ssh mac-work "python3 - start"  < $OBS   # начать (идущую запись не трогает)
 ssh mac-work "python3 - stop"   < $OBS   # остановить, печатает путь файла
 ssh mac-work "python3 - inputs" < $OBS   # источники сцены
 ssh mac-work "python3 - windows 'Захват экрана macOS'" < $OBS        # список окон
 ssh mac-work "python3 - window 'Захват экрана macOS' 'Толк'" < $OBS  # навести на окно
 ```
+
+Проверка `record-state` входит в `obs_ctl.py` версии 1.0.0.
+Версию можно прочитать через `python3 obs_ctl.py --version`.
+`record-state` печатает `closed` для закрытого OBS, `clear` для
+открытого OBS вне записи, `recording` при записи и `unknown`, когда
+состояние недоступно. Команда опрашивает только статус записи.
 
 Наведение на окно ставит `type=1` (режим окна) — без него источник остался бы
 на экране целиком, и команда выглядела бы сработавшей впустую. Проверено

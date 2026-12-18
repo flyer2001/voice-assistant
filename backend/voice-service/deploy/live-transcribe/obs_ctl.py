@@ -8,7 +8,9 @@
 спрашивается машиной, а забытая запись останавливается командой.
 
 Команды:
+    --version         — версия утилиты
     status            — идёт ли запись, сколько уже, какой файл
+    record-state      — короткий статус: closed, clear, recording или unknown
     start             — начать запись (если уже идёт — скажет и не тронет)
     stop              — остановить (печатает путь готового файла)
     windows <источник> — список окон, доступных источнику захвата
@@ -21,8 +23,15 @@ import base64
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
+
+VERSION = "1.0.0"
+
+if __name__ == "__main__" and sys.argv[1:] == ["--version"]:
+    print(VERSION)
+    raise SystemExit(0)
 
 try:
     import websocket  # websocket-client, на маке уже стоит
@@ -70,6 +79,35 @@ def hhmmss(ms):
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
+def recording_state(ws):
+    active = call(ws, "GetRecordStatus").get("outputActive")
+    if type(active) is not bool:
+        raise ValueError("unknown recording state")
+    return "recording" if active else "clear"
+
+
+def record_state_once():
+    ws = None
+    try:
+        count = subprocess.check_output(
+            ["/usr/bin/osascript", "-l", "JavaScript", "-e",
+             'ObjC.import("AppKit"); '
+             '$.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.obsproject.obs-studio").count'],
+            text=True, timeout=3, stderr=subprocess.DEVNULL,
+        ).strip()
+        if count == "0":
+            return "closed"
+        if count != "1":
+            return "unknown"
+        ws = connect(timeout=0.6)
+        return recording_state(ws)
+    except (SystemExit, ValueError, KeyError, OSError, subprocess.SubprocessError, websocket.WebSocketException):
+        return "unknown"
+    finally:
+        if ws:
+            ws.close(timeout=0)
+
+
 def watch_record():
     """Report recording state locally without inspecting the recording."""
     while True:
@@ -77,10 +115,7 @@ def watch_record():
         try:
             ws = connect(timeout=0.6)
             while True:
-                state = call(ws, "GetRecordStatus").get("outputActive")
-                if type(state) is not bool:
-                    raise ValueError("unknown recording state")
-                print("recording" if state else "clear", time.time(), flush=True)
+                print(recording_state(ws), time.time(), flush=True)
                 time.sleep(0.2)
         except (SystemExit, ValueError, KeyError, OSError, websocket.WebSocketException):
             print("unknown", time.time(), flush=True)
@@ -92,6 +127,9 @@ def watch_record():
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if cmd == "record-state":
+        print(record_state_once())
+        return
     if cmd == "watch-record":
         watch_record()
         return
